@@ -3,3 +3,10 @@
 /workspace.xml
 # Editor-based HTTP Client requests
 /httpRequests/
+
+# Python environments, caches, and generated Module 3 output
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+/outputs/
