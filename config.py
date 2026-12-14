@@ -1,8 +1,4 @@
-"""RetailIQ - central configuration.
-
-Settings for Modules 1 and 2. Every business threshold and assumption lives here so planners can tune the
-system without touching module code.
-"""
+"""RetailIQ - central configuration for data paths and module assumptions."""
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -60,3 +56,25 @@ LOW_COVER_DAYS = 1.5        # below this -> stockout risk (same as dataset's "Lo
 HIGH_COVER_DAYS = 3.0       # above this -> overstock (same as dataset's "High")
 DEMAND_WINDOW_DAYS = 7      # window for average daily demand
 VOLATILITY_WINDOW_DAYS = 28 # window for demand standard deviation
+
+# ---------------------------------------------------------------- Module 3
+FORECAST_HORIZON_DAYS = 7
+FORECAST_TEST_DAYS = 30
+FORECAST_RANDOM_STATE = RANDOM_STATE
+FORECAST_HIGH_DEMAND_RATIO = 1.10
+FORECAST_LOW_DEMAND_RATIO = 0.90
+
+# ---------------------------------------------------------------- Modules 4 and 5
+PROMOTION_SCORE_WEIGHTS = {
+    "customer_relevance": 0.35,
+    "inventory_suitability": 0.30,
+    "demand_opportunity": 0.20,
+    "profitability": 0.15,
+}
+PROMOTION_BASE_DISCOUNT_PCT = 5.0
+PROMOTION_INVENTORY_DISCOUNT_FACTOR = 0.15
+PROMOTION_DEMAND_DISCOUNT_FACTOR = 0.10
+MAX_DISCOUNT_PCT = 30.0
+MIN_PROFIT_MARGIN_PCT = 10.0
+CAMPAIGN_BUDGET = 50000.0  # Demonstration assumption; set to the approved business budget.
+MANAGER_APPROVAL_DISCOUNT_PCT = 15.0
