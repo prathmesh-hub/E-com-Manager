@@ -98,11 +98,17 @@ def metrics(y_true, y_pred):
     if actual.size == 0 or actual.shape != predicted.shape:
         raise ValueError("Actual and predicted values must be non-empty arrays of equal shape.")
     rmse = float(np.sqrt(mean_squared_error(actual, predicted)))
+    mae = float(mean_absolute_error(actual, predicted))
     r2 = float(r2_score(actual, predicted)) if actual.size > 1 and np.var(actual) > 0 else None
+    total_actual = float(np.sum(np.abs(actual)))
+    wape_pct = float(np.sum(np.abs(actual - predicted)) / total_actual * 100.0) if total_actual > 0 else None
+    accuracy_pct = float(max(0.0, 100.0 - wape_pct)) if wape_pct is not None else None
     return {
-        "MAE": float(mean_absolute_error(actual, predicted)),
+        "MAE": mae,
         "RMSE": rmse,
         "R2": r2,
+        "WAPE_Pct": round(wape_pct, 2) if wape_pct is not None else None,
+        "Accuracy_Pct": round(accuracy_pct, 2) if accuracy_pct is not None else None,
     }
 
 
@@ -123,7 +129,7 @@ def _make_model(numeric_features, categorical_features):
             max_depth=12,
             min_samples_leaf=3,
             random_state=config.FORECAST_RANDOM_STATE,
-            n_jobs=1,
+            n_jobs=-1,
         )),
     ])
 
@@ -227,16 +233,36 @@ def run(df, horizon=config.FORECAST_HORIZON_DAYS, test_days=config.FORECAST_TEST
 
     evaluation_model = _make_model(numeric, categorical)
     evaluation_model.fit(train[features], train[TARGET])
-    predicted = evaluation_model.predict(test[features])
+    predicted = np.maximum(evaluation_model.predict(test[features]), 0)
+    rf_metrics = metrics(test[TARGET], predicted)
+    naive_metrics = metrics(test[TARGET], test["lag_1"])
+    seasonal_metrics = metrics(test[TARGET], test["lag_7"])
+
+    feature_names = evaluation_model.named_steps["features"].get_feature_names_out()
+    importances = evaluation_model.named_steps["regressor"].feature_importances_
+    top_features = [
+        {"feature": str(name).split("__", 1)[-1], "importance": round(float(val), 4)}
+        for name, val in sorted(zip(feature_names, importances), key=lambda pair: -pair[1])[:10]
+    ]
+
     evaluation = {
         "algorithm": "RandomForestRegressor",
         "train_end": str(pd.Timestamp(train[DATE].max()).date()),
         "test_start": str(pd.Timestamp(test[DATE].min()).date()),
         "test_end": str(pd.Timestamp(test[DATE].max()).date()),
         "test_days": int(test[DATE].nunique()),
-        "RandomForest": metrics(test[TARGET], predicted),
-        "Naive_Lag_1": metrics(test[TARGET], test["lag_1"]),
-        "Seasonal_Naive_Lag_7": metrics(test[TARGET], test["lag_7"]),
+        "train_rows": int(len(train)),
+        "test_rows": int(len(test)),
+        "RandomForest": rf_metrics,
+        "Naive_Lag_1": naive_metrics,
+        "Seasonal_Naive_Lag_7": seasonal_metrics,
+        "MAE_Improvement_vs_Naive_Pct": round(
+            (naive_metrics["MAE"] - rf_metrics["MAE"]) / max(naive_metrics["MAE"], 1e-9) * 100.0, 2
+        ),
+        "RMSE_Improvement_vs_Naive_Pct": round(
+            (naive_metrics["RMSE"] - rf_metrics["RMSE"]) / max(naive_metrics["RMSE"], 1e-9) * 100.0, 2
+        ),
+        "top_feature_importances": top_features,
     }
 
     final_model = _make_model(numeric, categorical)
@@ -251,6 +277,22 @@ def run(df, horizon=config.FORECAST_HORIZON_DAYS, test_days=config.FORECAST_TEST
         "calendar features are recalculated. This assumes those business inputs remain unchanged."
     )
     return forecasts, evaluation
+
+
+def holdout_comparison(df, test_days=config.FORECAST_TEST_DAYS):
+    """Return chronological holdout actual vs RandomForest predicted daily demand."""
+    daily, model_data, keys, numeric, categorical, features = prepare_daily_series(df)
+    dates = np.sort(model_data[DATE].unique())
+    if len(dates) <= test_days:
+        raise ValueError(f"At least {test_days + 1} feature-ready dates are needed for evaluation.")
+    cutoff = dates[-(test_days + 1)]
+    train = model_data[model_data[DATE] <= cutoff]
+    test = model_data[model_data[DATE] > cutoff].copy()
+    model = _make_model(numeric, categorical)
+    model.fit(train[features], train[TARGET])
+    test["Predicted_Units"] = np.round(np.maximum(model.predict(test[features]), 0), 2)
+    cols = [DATE] + keys + [TARGET, "Predicted_Units", "lag_1", "lag_7"]
+    return test[cols].sort_values(keys + [DATE]).reset_index(drop=True)
 
 
 def main():

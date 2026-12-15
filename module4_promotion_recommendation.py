@@ -125,3 +125,26 @@ def run(df, inventory, forecasts, weights=config.PROMOTION_SCORE_WEIGHTS):
     return candidates.sort_values(
         ["Recommendation_Score"] + KEYS, ascending=[False, True, True]
     ).reset_index(drop=True)
+
+
+def evaluate(recommendations):
+    """Summarize promotion ranking scores, inventory alignment, and segment coverage."""
+    if recommendations.empty:
+        return {"total_opportunities": 0}
+    by_status = (
+        recommendations.groupby("Inventory_Status")["Recommendation_Score"]
+        .mean()
+        .round(2)
+        .to_dict()
+    )
+    top_25 = recommendations.head(25)
+    return {
+        "method": "Weighted Scoring (0.35C + 0.30I + 0.20D + 0.15P)",
+        "total_opportunities": int(len(recommendations)),
+        "mean_recommendation_score": round(float(recommendations["Recommendation_Score"].mean()), 2),
+        "top_recommendation_score": round(float(recommendations["Recommendation_Score"].max()), 2),
+        "avg_suggested_discount_pct": round(float(recommendations["Suggested_Discount_Pct"].mean()), 2),
+        "mean_score_by_inventory_status": by_status,
+        "top_25_overstock_count": int((top_25["Inventory_Status"] == "Overstock").sum()),
+        "unique_segments_targeted": int(recommendations["Target_Customer_Segment"].nunique()),
+    }

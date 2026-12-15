@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 from scipy.optimize import linear_sum_assignment
 from sklearn.cluster import KMeans
-from sklearn.metrics import silhouette_score
+from sklearn.metrics import calinski_harabasz_score, davies_bouldin_score, silhouette_score
 from sklearn.preprocessing import StandardScaler
 
 import config
@@ -75,10 +75,45 @@ def silhouette_report(rfm, k_range=config.K_RANGE_FOR_REPORT):
     X = _model_matrix(rfm)
     out = {}
     for k in k_range:
+        if k >= len(X):
+            continue
         labels = KMeans(n_clusters=k, n_init=10, random_state=config.RANDOM_STATE).fit_predict(X)
         out[k] = round(float(silhouette_score(X, labels, sample_size=min(2000, len(X)),
                                              random_state=config.RANDOM_STATE)), 3)
     return out
+
+
+def evaluate_clustering(rfm_with_clusters, truth=None, k_range=config.K_RANGE_FOR_REPORT):
+    """Compute clustering quality metrics and optional agreement with synthetic truth."""
+    X = _model_matrix(rfm_with_clusters)
+    labels = rfm_with_clusters["cluster"].to_numpy()
+    n_clusters = int(rfm_with_clusters["cluster"].nunique())
+    sil_by_k = silhouette_report(rfm_with_clusters, k_range=k_range)
+    selected_sil = (
+        sil_by_k[n_clusters]
+        if n_clusters in sil_by_k
+        else round(float(silhouette_score(X, labels, sample_size=min(2000, len(X)),
+                                          random_state=config.RANDOM_STATE)), 3)
+    )
+    km = KMeans(n_clusters=n_clusters, n_init=10, random_state=config.RANDOM_STATE).fit(X)
+    metrics_dict = {
+        "algorithm": "KMeans (RFM)",
+        "selected_k": n_clusters,
+        "customer_count": int(len(rfm_with_clusters)),
+        "silhouette_score": selected_sil,
+        "davies_bouldin_score": round(float(davies_bouldin_score(X, labels)), 3),
+        "calinski_harabasz_score": round(float(calinski_harabasz_score(X, labels)), 2),
+        "inertia": round(float(km.inertia_), 2),
+        "silhouette_by_k": {str(k): v for k, v in sil_by_k.items()},
+    }
+    if truth is not None and "segment" in rfm_with_clusters.columns:
+        indexed = rfm_with_clusters.set_index("customer_id") if "customer_id" in rfm_with_clusters.columns else rfm_with_clusters
+        aligned_truth = truth.reindex(indexed.index)
+        valid = aligned_truth.notna()
+        if valid.any():
+            agreement = float((indexed.loc[valid, "segment"] == aligned_truth[valid]).mean())
+            metrics_dict["archetype_agreement_pct"] = round(agreement * 100, 2)
+    return metrics_dict
 
 
 # --------------------------------------------------------------- naming clusters

@@ -92,6 +92,10 @@ Run all five modules together with:
 
     python run_all.py
 
+Launch the interactive Streamlit frontend dashboard with:
+
+    streamlit run app.py
+
 This writes the customer demo, inventory overview, demand forecasts, ranked promotion
 opportunities, campaign decisions, and evaluation metrics under `outputs/`. Override
 the demo campaign budget when running the integrated pipeline with
@@ -107,7 +111,7 @@ All thresholds and assumptions (cluster count, lead times, service level, cover 
 and forecast horizon/evaluation window) are in `config.py`.
 
 ## Requirements
-Python 3.9+, pandas, numpy, scikit-learn, scipy.
+Python 3.9+, pandas, numpy, scikit-learn, scipy, streamlit, plotly.
 
 ## Data
 The dataset has 73,100 rows covering 5 stores and 20 products from 2022-01-01 to

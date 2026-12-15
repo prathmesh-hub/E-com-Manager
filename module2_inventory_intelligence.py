@@ -27,7 +27,8 @@ def reorder_point(avg_daily_demand, lead_time_days, safety):
     return avg_daily_demand * lead_time_days + safety
 
 
-def run(df, as_of=None):
+def run(df, as_of=None, service_level_z=config.SERVICE_LEVEL_Z,
+        low_cover_days=config.LOW_COVER_DAYS, high_cover_days=config.HIGH_COVER_DAYS):
     """Compute inventory metrics for every store-product as of a date (default: latest)."""
     df = df.copy()
     df["Date"] = pd.to_datetime(df["Date"])
@@ -47,13 +48,13 @@ def run(df, as_of=None):
     })
     out["Weekly_Demand"] = out["Avg_Daily_Demand"] * 7
     out["Lead_Time_Days"] = out["Category"].map(config.LEAD_TIME_DAYS).fillna(config.DEFAULT_LEAD_TIME_DAYS)
-    out["Safety_Stock"] = safety_stock(out["Demand_Std"], out["Lead_Time_Days"])
+    out["Safety_Stock"] = safety_stock(out["Demand_Std"], out["Lead_Time_Days"], z=service_level_z)
     out["Reorder_Point"] = reorder_point(out["Avg_Daily_Demand"], out["Lead_Time_Days"], out["Safety_Stock"])
     out["Stock_Cover_Days"] = stock_cover(out["Current_Stock"], out["Avg_Daily_Demand"])
     out["Reorder_Needed"] = out["Current_Stock"] <= out["Reorder_Point"]
 
     out["Inventory_Status"] = np.select(
-        [out["Stock_Cover_Days"] < config.LOW_COVER_DAYS, out["Stock_Cover_Days"] > config.HIGH_COVER_DAYS],
+        [out["Stock_Cover_Days"] < low_cover_days, out["Stock_Cover_Days"] > high_cover_days],
         ["Stockout risk", "Overstock"], default="Healthy")
     out["Suggested_Action"] = np.select(
         [out["Inventory_Status"] == "Stockout risk", out["Inventory_Status"] == "Overstock",
@@ -61,6 +62,44 @@ def run(df, as_of=None):
         ["Replenish before promoting", "Candidate for promotion to clear stock", "Reorder soon"],
         default="No action")
     return out.round(2).reset_index()
+
+
+def evaluate(inventory, source_df=None):
+    """Return inventory risk summary and alignment metrics against dataset labels if present."""
+    status_counts = inventory["Inventory_Status"].value_counts().to_dict()
+    metrics_dict = {
+        "method": "Stock Cover + Safety Stock + Reorder Point",
+        "total_store_products": int(len(inventory)),
+        "stockout_risk_count": int(status_counts.get("Stockout risk", 0)),
+        "healthy_count": int(status_counts.get("Healthy", 0)),
+        "overstock_count": int(status_counts.get("Overstock", 0)),
+        "reorder_needed_count": int(inventory["Reorder_Needed"].sum()),
+        "avg_stock_cover_days": round(float(inventory["Stock_Cover_Days"].mean()), 2),
+        "avg_safety_stock": round(float(inventory["Safety_Stock"].mean()), 2),
+        "avg_reorder_point": round(float(inventory["Reorder_Point"].mean()), 2),
+    }
+    if source_df is not None and {"Store_ID", "Product_ID", "Date"}.issubset(source_df.columns):
+        latest = source_df.copy()
+        latest["Date"] = pd.to_datetime(latest["Date"])
+        latest = latest.sort_values("Date").groupby(KEYS, as_index=False).tail(1)
+        merged = inventory.merge(latest, on=KEYS, how="inner")
+        if "Stock_Status" in merged.columns and not merged.empty:
+            mapped = merged["Inventory_Status"].map({
+                "Stockout risk": "Low",
+                "Healthy": "Healthy",
+                "Overstock": "High",
+            })
+            metrics_dict["dataset_stock_status_agreement_pct"] = round(
+                float((mapped == merged["Stock_Status"]).mean() * 100), 2
+            )
+        if "Days_of_Cover" in merged.columns and not merged.empty:
+            doc = pd.to_numeric(merged["Days_of_Cover"], errors="coerce")
+            valid = doc.notna()
+            if valid.any():
+                metrics_dict["days_of_cover_mae"] = round(
+                    float(np.abs(merged.loc[valid, "Stock_Cover_Days"] - doc[valid]).mean()), 2
+                )
+    return metrics_dict
 
 
 if __name__ == "__main__":

@@ -78,6 +78,21 @@ class PromotionAndApprovalTests(unittest.TestCase):
         self.assertEqual(pending.iloc[0]["Campaign_Status"], "Pending Manager Approval")
         self.assertTrue(pending.iloc[0]["Manager_Approval_Required"])
 
+    def test_stock_check_modes_and_evaluate(self):
+        recommendations = run(self.source, self.inventory, self.forecasts)
+        recommendations["Current_Stock"] = 20.0
+        recommendations["Units_Ordered"] = 5.0
+        strict = approve_campaigns(recommendations, campaign_budget=10000, stock_check_mode="7d_on_hand")
+        self.assertEqual(strict.iloc[0]["Campaign_Status"], "Rejected")
+
+        replenished = approve_campaigns(recommendations, campaign_budget=10000, stock_check_mode="with_replenishment")
+        self.assertEqual(replenished.iloc[0]["Campaign_Status"], "Pending Manager Approval")
+
+        daily_cov = approve_campaigns(recommendations, campaign_budget=10000, stock_check_mode="daily_cover")
+        self.assertEqual(daily_cov.iloc[0]["Campaign_Status"], "Pending Manager Approval")
+        summary = __import__("module5_profitability_approval").evaluate(daily_cov, campaign_budget=10000)
+        self.assertEqual(summary["pending_manager_approval_count"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()
